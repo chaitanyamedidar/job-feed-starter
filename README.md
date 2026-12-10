@@ -5,14 +5,18 @@ Backend track: see `ISSUE.md` for the task and `NOTES.md` for what changed.
 
 ## Run the tests
 
-    pip install pytest
+    pip install -r requirements.txt
     pytest -q
+
+The feed tests need only `pytest`. The API tests are skipped if FastAPI is not installed.
 
 ## Run the API
 
-No dependencies beyond Python 3. Starts on http://127.0.0.1:8000 (set `HOST` / `PORT` to change).
+Built with FastAPI. Starts on http://127.0.0.1:8000 (set `HOST` / `PORT` to change), with interactive docs at `/docs`.
 
     python -m jobfeed.api
+
+or `uvicorn jobfeed.api:app --reload` while developing.
 
 | Parameter | Meaning |
 |---|---|
@@ -24,12 +28,14 @@ All parameters are optional. Results are a JSON array, newest first.
 
     GET /jobs?city=Pune&q=analyst
 
-    [{"id": "J156", "title": "Data Analyst", "company": "Acme Labs", "city": "Pune",
+    [{"title": "Data Analyst", "company": "Acme Labs", "city": "Pune", "id": "J156",
       "experience": "0-2 yrs", "posted_on": "2026-11-13", "url": "https://jobs.example.com/156"}]
 
-Errors are JSON too, for example `{"error": "fresher_only must be true or false"}` with status 400.
+A bad value such as `fresher_only=banana` returns status 422 with a JSON explanation.
 
 ## Use it from Python
+
+`jobfeed/feed.py` has no dependencies, so the search works without the API.
 
     from jobfeed.feed import load, search
     search(load(), city="Pune", role_contains="analyst")
