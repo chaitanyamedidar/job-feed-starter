@@ -27,6 +27,9 @@ def is_fresher(job):
 def _text_key(value):
     return " ".join(value.split()).casefold()
 
+def _posted(job):
+    return str(job.get("posted_on") or "")
+
 def dedupe(jobs):
     """Remove the same post listed twice (same company + title + city).
 
@@ -40,5 +43,25 @@ def dedupe(jobs):
             out.append(j)
     return out
 
+def _clean(jobs):
+    return [dict(j, city=normalize_city(j["city"])) for j in dedupe(jobs)]
+
 def fresher_feed(jobs):
-    return [dict(j, city=normalize_city(j["city"])) for j in dedupe(jobs) if is_fresher(j)]
+    return [j for j in _clean(jobs) if is_fresher(j)]
+
+def search(jobs, city=None, role_contains=None, fresher_only=True):
+    """Cleaned, de-duplicated jobs, newest first.
+
+    city: exact city match, ignoring case and aliases ("bangalore" finds Bengaluru).
+    role_contains: case-insensitive substring of the title.
+    """
+    out = _clean(jobs)
+    if fresher_only:
+        out = [j for j in out if is_fresher(j)]
+    if role_contains is not None and str(role_contains).strip():
+        needle = _text_key(str(role_contains))
+        out = [j for j in out if needle in _text_key(j["title"])]
+    if city is not None and str(city).strip():
+        wanted = normalize_city(str(city))
+        out = [j for j in out if j["city"] == wanted]
+    return sorted(out, key=_posted, reverse=True)
