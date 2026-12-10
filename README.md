@@ -3,6 +3,11 @@
 A small Python job feed. `jobfeed/feed.py` cleans `data/jobs.json` (325 fictional posts) into a fresher-only feed.
 Backend track: see `ISSUE.md` for the task and `NOTES.md` for what changed.
 
+## Live API
+
+Deployed on Render: https://job-feed-starter-ym4q.onrender.com/jobs?city=Pune&q=analyst (interactive docs at https://job-feed-starter-ym4q.onrender.com/docs).
+It runs on the free tier, so the first request after a quiet spell can take up to a minute.
+
 ## Run the tests
 
     pip install -r requirements.txt
