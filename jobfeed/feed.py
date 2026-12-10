@@ -4,7 +4,7 @@ import json, re
 CITY_ALIASES = {"bangalore": "Bengaluru", "gurgaon": "Gurugram", "delhi": "New Delhi", "navi mumbai": "Mumbai"}
 
 def load(path="data/jobs.json"):
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         return json.load(f)
 
 def normalize_city(city):
@@ -13,6 +13,8 @@ def normalize_city(city):
 
 def min_years(experience):
     """Smallest number of years a post accepts. 'Fresher'/'Internship' = 0."""
+    if not isinstance(experience, str):
+        return None
     e = experience.lower()
     if "fresher" in e or "intern" in e:
         return 0
@@ -20,8 +22,8 @@ def min_years(experience):
     return min(map(int, nums)) if nums else None
 
 def is_fresher(job):
-    """A post is for freshers if it accepts 0 or 1 years."""
-    y = min_years(job["experience"])
+    """A post is for freshers if it accepts 0 or 1 years. No readable experience = not a fresher post."""
+    y = min_years(job.get("experience"))
     return y is not None and y <= 1
 
 def _text_key(value):
@@ -29,6 +31,11 @@ def _text_key(value):
 
 def _posted(job):
     return str(job.get("posted_on") or "")
+
+def _is_usable(job):
+    """A record needs a company, a title and a city to be shown or compared."""
+    return isinstance(job, dict) and all(
+        isinstance(job.get(f), str) and job[f].strip() for f in ("company", "title", "city"))
 
 def dedupe(jobs):
     """Remove the same post listed twice (same company + title + city).
@@ -44,7 +51,7 @@ def dedupe(jobs):
     return out
 
 def _clean(jobs):
-    return [dict(j, city=normalize_city(j["city"])) for j in dedupe(jobs)]
+    return [dict(j, city=normalize_city(j["city"])) for j in dedupe(j for j in jobs if _is_usable(j))]
 
 def fresher_feed(jobs):
     return [j for j in _clean(jobs) if is_fresher(j)]
@@ -54,6 +61,7 @@ def search(jobs, city=None, role_contains=None, fresher_only=True):
 
     city: exact city match, ignoring case and aliases ("bangalore" finds Bengaluru).
     role_contains: case-insensitive substring of the title.
+    Records without a company, title or city are skipped.
     """
     out = _clean(jobs)
     if fresher_only:
