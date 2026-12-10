@@ -11,12 +11,19 @@ def normalize_city(city):
     c = " ".join(city.split())
     return CITY_ALIASES.get(c.lower(), c.title())
 
+# Whole words only, so "International" and "Internal" are not read as "intern".
+_FRESHER = re.compile(r"\b(?:freshers?|interns?|internships?)\b")
+# "Not for freshers", "no freshers", "freshers need not apply".
+_NOT_FRESHER = re.compile(
+    r"\b(?:not?|non)[\s-]+(?:(?:suitable|open|meant)\s+)?(?:(?:for|to)\s+)?freshers?\b"
+    r"|\bfreshers?\s+(?:need\s+not|not|cannot|can't|do\s+not|don't)\b")
+
 def min_years(experience):
     """Smallest number of years a post accepts. 'Fresher'/'Internship' = 0."""
     if not isinstance(experience, str):
         return None
     e = experience.lower()
-    if "fresher" in e or "intern" in e:
+    if _FRESHER.search(e) and not _NOT_FRESHER.search(e):
         return 0
     nums = re.findall(r"\d+", e)
     return min(map(int, nums)) if nums else None
