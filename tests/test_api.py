@@ -50,6 +50,11 @@ def test_unknown_path_and_wrong_method_are_json_errors(client):
     assert client.get("/nope").status_code == 404 and "detail" in client.get("/nope").json()
     assert client.post("/jobs").status_code == 405
 
+def test_home_page_opens_the_docs(client):
+    r = client.get("/", follow_redirects=False)
+    assert r.status_code == 307 and r.headers["location"] == "/docs"
+    assert client.get("/").status_code == 200
+
 def test_docs_and_schema_are_served(client):
     assert client.get("/docs").status_code == 200
     params = client.get("/openapi.json").json()["paths"]["/jobs"]["get"]["parameters"]

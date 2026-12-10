@@ -12,7 +12,7 @@ from typing import Annotated, Optional
 
 from fastapi import FastAPI, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict
 
 from jobfeed.feed import load, search
@@ -41,6 +41,11 @@ def create_app(jobs=None):
     async def unexpected_error(request: Request, exc: Exception):
         log.exception("unhandled error on %s", request.url.path)
         return JSONResponse(status_code=500, content={"detail": "Internal server error"})
+
+    @app.get("/", include_in_schema=False)
+    def home():
+        """The bare URL opens the interactive docs instead of a 404."""
+        return RedirectResponse("/docs")
 
     @app.get("/jobs", response_model=list[Job], response_model_exclude_none=True,
              summary="Search the job feed, newest first")
