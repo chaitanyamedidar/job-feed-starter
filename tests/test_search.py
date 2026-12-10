@@ -43,6 +43,20 @@ def test_fresher_and_intern_wording_means_zero_years(text):
 def test_lookalike_and_negated_wording_is_not_read_as_fresher(text, years):
     assert min_years(text) == years
 
+@pytest.mark.parametrize("text, years", [("6 months", 0.5), ("6months", 0.5), ("0-6 months", 0), ("12 months", 1),
+                                         ("18 months", 1.5), ("6 months to 2 years", 0.5), ("3 mths", 0.25),
+                                         ("2 years 6 months", 2.5), ("1 yr and 3 months", 1.25),
+                                         ("0-2 yrs", 0), ("5+ years", 5), ("2024 passout, 0-1 yrs", 0), ("10", 10)])
+def test_months_are_converted_to_years(text, years):
+    assert min_years(text) == years
+
+def test_months_decide_fresher_correctly():
+    assert is_fresher(job(experience="6 months")) and is_fresher(job(experience="12 months"))
+    assert not is_fresher(job(experience="18 months")) and not is_fresher(job(experience="2 years 6 months"))
+
+def test_year_values_stay_whole_numbers():
+    assert all(isinstance(min_years(j["experience"]), int) for j in JOBS)
+
 def test_real_data_counts():
     assert len(dedupe(JOBS)) == 231
     assert len(fresher_feed(JOBS)) == 164
