@@ -18,15 +18,33 @@ _NOT_FRESHER = re.compile(
     r"\b(?:not?|non)[\s-]+(?:(?:suitable|open|meant)\s+)?(?:(?:for|to)\s+)?freshers?\b"
     r"|\bfreshers?\s+(?:need\s+not|not|cannot|can't|do\s+not|don't)\b")
 
+# "2 years 6 months" is one amount (2.5 years), not a range.
+_YEARS_AND_MONTHS = re.compile(r"(\d+)\s*(?:years?|yrs?)\s*(?:and|,)?\s*(\d+)\s*(?:months?|mths?)")
+_NUMBER_OR_UNIT = re.compile(r"\d+|(?<![a-z])(?:months?|mths?|years?|yrs?)\b")
+
+def _amounts_in_years(text):
+    """Every amount in the text, in years. A number takes the unit that follows it; no unit means years."""
+    amounts = [int(y) + int(m) / 12 for y, m in _YEARS_AND_MONTHS.findall(text)]
+    per_year = 1
+    for token in reversed(_NUMBER_OR_UNIT.findall(_YEARS_AND_MONTHS.sub(" ", text))):
+        if token[0].isdigit():
+            amounts.append(int(token) / per_year)
+        else:
+            per_year = 12 if token[0] == "m" else 1
+    return amounts
+
 def min_years(experience):
-    """Smallest number of years a post accepts. 'Fresher'/'Internship' = 0."""
+    """Smallest number of years a post accepts. 'Fresher'/'Internship' = 0, '6 months' = 0.5."""
     if not isinstance(experience, str):
         return None
     e = experience.lower()
     if _FRESHER.search(e) and not _NOT_FRESHER.search(e):
         return 0
-    nums = re.findall(r"\d+", e)
-    return min(map(int, nums)) if nums else None
+    amounts = _amounts_in_years(e)
+    if not amounts:
+        return None
+    lowest = min(amounts)
+    return int(lowest) if lowest == int(lowest) else lowest
 
 def is_fresher(job):
     """A post is for freshers if it accepts 0 or 1 years. No readable experience = not a fresher post."""
