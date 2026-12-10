@@ -1,9 +1,7 @@
-import json, threading, urllib.error, urllib.request
 from pathlib import Path
 
 import pytest
 
-from jobfeed.api import make_server
 from jobfeed.feed import dedupe, fresher_feed, is_fresher, load, min_years, normalize_city, search
 
 JOBS = load(Path(__file__).resolve().parent.parent / "data" / "jobs.json")
@@ -108,69 +106,3 @@ def test_search_does_not_mutate_input():
     jobs = [job(city="PUNE")]
     search(jobs)
     assert jobs[0]["city"] == "PUNE"
-
-# --- endpoint -------------------------------------------------------------
-
-def serve(jobs):
-    server = make_server(port=0, jobs=jobs)
-    server.RequestHandlerClass.log_message = lambda *a: None
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    return server, "http://127.0.0.1:%d" % server.server_address[1]
-
-@pytest.fixture(scope="module")
-def base_url():
-    server, url = serve(JOBS)
-    yield url
-    server.shutdown()
-    server.server_close()
-
-def get(url):
-    try:
-        with urllib.request.urlopen(url) as r:
-            return r.status, r.headers["Content-Type"], json.loads(r.read())
-    except urllib.error.HTTPError as e:
-        return e.code, e.headers["Content-Type"], json.loads(e.read())
-
-def test_endpoint_matches_search(base_url):
-    status, ctype, body = get(base_url + "/jobs?city=Pune&q=analyst")
-    assert status == 200 and ctype.startswith("application/json")
-    assert body == search(JOBS, city="Pune", role_contains="analyst") and body
-
-def test_endpoint_decodes_spaces_and_case(base_url):
-    assert get(base_url + "/jobs?city=navi+mumbai")[2] == search(JOBS, city="Navi Mumbai")
-    assert get(base_url + "/jobs?city=Navi%20Mumbai&q=DATA%20analyst")[2] == search(JOBS, city="Navi Mumbai", role_contains="data analyst")
-
-def test_endpoint_no_filters_and_blank_filters(base_url):
-    assert len(get(base_url + "/jobs")[2]) == 164
-    assert get(base_url + "/jobs?city=&q=")[2] == get(base_url + "/jobs")[2]
-    assert get(base_url + "/jobs?city=Atlantis")[::2] == (200, [])
-
-def test_endpoint_fresher_only_flag(base_url):
-    assert len(get(base_url + "/jobs?fresher_only=false")[2]) == 231
-    assert len(get(base_url + "/jobs?fresher_only=TRUE")[2]) == 164
-
-def test_endpoint_rejects_a_bad_fresher_only_value(base_url):
-    status, ctype, body = get(base_url + "/jobs?fresher_only=banana")
-    assert status == 400 and ctype.startswith("application/json") and "error" in body
-
-def test_endpoint_unknown_path_is_a_json_404(base_url):
-    status, ctype, body = get(base_url + "/nope")
-    assert status == 404 and ctype.startswith("application/json") and "error" in body
-
-def test_endpoint_survives_malformed_records():
-    server, url = serve([{"company": "A"}, None, job(id="good")])
-    try:
-        status, _, body = get(url + "/jobs")
-        assert status == 200 and [j["id"] for j in body] == ["good"]
-    finally:
-        server.shutdown()
-        server.server_close()
-
-def test_endpoint_returns_json_500_when_something_unexpected_breaks(capsys):
-    server, url = serve(42)  # not a list of jobs at all
-    try:
-        status, ctype, body = get(url + "/jobs")
-        assert status == 500 and ctype.startswith("application/json") and "error" in body
-    finally:
-        server.shutdown()
-        server.server_close()

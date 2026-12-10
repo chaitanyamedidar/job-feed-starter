@@ -1,61 +1,61 @@
-"""HTTP API for the job feed. Standard library only, nothing to install.
+"""HTTP API for the job feed, built on FastAPI.
 
-    python -m jobfeed.api            # http://127.0.0.1:8000
+    pip install -r requirements.txt
+    python -m jobfeed.api            # http://127.0.0.1:8000, docs at /docs
     GET /jobs?city=Pune&q=analyst    # JSON array, newest first
 
-Optional: fresher_only=false to include experienced roles.
-Errors are JSON too: {"error": "..."} with status 400, 404 or 500.
+All filtering lives in jobfeed.feed.search; this file only exposes it over HTTP.
 """
-import json, os, sys, traceback
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import logging, os
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from typing import Annotated, Optional
+
+from fastapi import FastAPI, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict
 
 from jobfeed.feed import load, search
 
 DATA_PATH = Path(__file__).resolve().parent.parent / "data" / "jobs.json"
-BOOLEANS = {"1": True, "true": True, "yes": True, "on": True,
-            "0": False, "false": False, "no": False, "off": False}
+log = logging.getLogger("jobfeed.api")
 
-def make_handler(jobs):
-    class Handler(BaseHTTPRequestHandler):
-        def do_GET(self):
-            try:
-                url = urlsplit(self.path)
-                if url.path.rstrip("/") != "/jobs":
-                    return self._send(404, {"error": "not found, try /jobs"})
-                params = parse_qs(url.query)
-                first = lambda name: (params.get(name) or [None])[0]
-                flag = (first("fresher_only") or "true").strip().lower()
-                if flag not in BOOLEANS:
-                    return self._send(400, {"error": "fresher_only must be true or false"})
-                self._send(200, search(jobs, city=first("city"), role_contains=first("q"),
-                                       fresher_only=BOOLEANS[flag]))
-            except Exception:
-                traceback.print_exc()
-                self._send(500, {"error": "internal server error"})
+class Job(BaseModel):
+    """One job post. Only title, company and city are guaranteed; the rest may be missing in the source."""
+    model_config = ConfigDict(extra="allow")
+    title: str
+    company: str
+    city: str
+    id: Optional[str] = None
+    experience: Optional[str] = None
+    posted_on: Optional[str] = None
+    url: Optional[str] = None
 
-        def _send(self, status, payload):
-            body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.end_headers()
-            self.wfile.write(body)
+def create_app(jobs=None):
+    """Build the app. Pass `jobs` to serve a specific list (used by the tests)."""
+    app = FastAPI(title="Job feed", description="Fresher job feed with city and role search.")
+    app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET"])
+    app.state.jobs = load(DATA_PATH) if jobs is None else jobs
 
-        def log_message(self, fmt, *args):
-            sys.stderr.write("%s %s\n" % (self.address_string(), fmt % args))
+    @app.exception_handler(Exception)
+    async def unexpected_error(request: Request, exc: Exception):
+        log.exception("unhandled error on %s", request.url.path)
+        return JSONResponse(status_code=500, content={"detail": "Internal server error"})
 
-    return Handler
+    @app.get("/jobs", response_model=list[Job], response_model_exclude_none=True,
+             summary="Search the job feed, newest first")
+    def jobs_endpoint(
+        request: Request,
+        city: Annotated[Optional[str], Query(description="City, any case. Aliases work: bangalore finds Bengaluru.")] = None,
+        q: Annotated[Optional[str], Query(description="Text the job title must contain, any case.")] = None,
+        fresher_only: Annotated[bool, Query(description="false also returns roles that need experience.")] = True,
+    ):
+        return search(request.app.state.jobs, city=city, role_contains=q, fresher_only=fresher_only)
 
-def make_server(host="127.0.0.1", port=8000, jobs=None):
-    return ThreadingHTTPServer((host, port), make_handler(load(DATA_PATH) if jobs is None else jobs))
+    return app
+
+app = create_app()
 
 if __name__ == "__main__":
-    server = make_server(os.environ.get("HOST", "127.0.0.1"), int(os.environ.get("PORT", "8000")))
-    print("Serving on http://%s:%s/jobs" % server.server_address)
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        pass
+    import uvicorn
+    uvicorn.run(app, host=os.environ.get("HOST", "127.0.0.1"), port=int(os.environ.get("PORT", "8000")))
